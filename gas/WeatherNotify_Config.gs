@@ -127,6 +127,20 @@ const NON_SCHOOL_DAY_KEYWORDS_ = [
   '夏休み', '冬休み', '春休み', '休校', '学校閉庁日', '創立記念日', '振替休日',
 ];
 
+// ==== 予定の一覧から、休み系キーワードに一致する「終日予定」を1件返す(無ければnull) ====
+// 「【ゆうき】冬休み課題テスト」のように、キーワードを含むだけの時刻付きの予定は休みの根拠にしない
+// (上のコメントのとおり、対象は終日予定のみ)。eventsはgetTitle()・isAllDayEvent()を持つ予定の配列。
+function findNonSchoolDayKeywordEvent_(events, namePrefix) {
+  return events.find(function (ev) {
+    if (!ev.isAllDayEvent()) return false;
+    const title = ev.getTitle();
+    if (title.indexOf(namePrefix) !== 0) return false;
+    return NON_SCHOOL_DAY_KEYWORDS_.some(function (kw) {
+      return title.indexOf(kw) !== -1;
+    });
+  }) || null;
+}
+
 // ==== 国民の祝日の判定元(Googleが公開している「日本の祝日」カレンダー) ====
 // 取得に失敗した場合(権限エラー・一時的な障害等)のみ、家族スケジュール自動登録.gsの
 // JAPAN_HOLIDAYS_(内閣府公表の静的リスト、2026年4月〜2027年3月分)にフォールバックする。
@@ -203,13 +217,7 @@ function isSchoolDay_(date, calendarId, namePrefix, verbose) {
               ', 開始:' + ev.getStartTime().toISOString() + ', 終了:' + ev.getEndTime().toISOString() + ')';
           }).join(' / ') || '(該当する予定なし)');
     }
-    const matchedEvent = events.find(function (ev) {
-      const title = ev.getTitle();
-      if (title.indexOf(namePrefix) !== 0) return false;
-      return NON_SCHOOL_DAY_KEYWORDS_.some(function (kw) {
-        return title.indexOf(kw) !== -1;
-      });
-    });
+    const matchedEvent = findNonSchoolDayKeywordEvent_(events, namePrefix);
     if (matchedEvent) {
       if (verbose) Logger.log('[isSchoolDay_診断] → 休み系キーワードに一致する予定「' + matchedEvent.getTitle() + '」があるため登校日ではないと判定');
       return false;

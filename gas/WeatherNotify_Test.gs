@@ -3,7 +3,7 @@
  * ------------------------------------------------------------
  * 本番反映(確認ポイント③)の前に、GASエディタから手動実行して動作確認するための関数群です。
  *
- * ・testYukiLogicCases() / testMitsukiLogicCases() / testDepartureNoticeEscortCases()
+ * ・testYukiLogicCases() / testMitsukiLogicCases() / testDepartureNoticeEscortCases() / testNonSchoolDayKeywordCases()
  *     気象API・カレンダーに依存しない、固定データによるロジック単体テスト。
  *     いつでもすぐに実行でき、判定式(しきい値まわり)の確認に使う。
  * ・testWeatherApiSmoke()
@@ -153,6 +153,42 @@ function testDepartureNoticeEscortCases() {
     buildDepartureNoticeMessage_(new Date('2026-08-13T00:00:00+09:00'), 'みつき', carResult, true, null));
   Logger.log('--- メッセージサンプル(暫定版から変更ありの場合) ---\n' +
     buildDepartureNoticeMessage_(new Date('2026-08-13T00:00:00+09:00'), 'みつき', bikeResult, true, '出発目安: 15:35 → 15:20 / 車送迎の検討が必要になりました'));
+}
+
+// ==== 登校日判定の休み系キーワード(NON_SCHOOL_DAY_KEYWORDS_)が「終日予定」だけを対象にすることの単体テスト(固定データ、ネットワークアクセス無し) ====
+// 変更前(isAllDayEventの条件が無い実装)を legacyFind として再現し、変更前後で結果がどう変わるかも並べて確認する。
+function testNonSchoolDayKeywordCases() {
+  function fakeEvent(title, allDay) {
+    return { getTitle: function () { return title; }, isAllDayEvent: function () { return allDay; } };
+  }
+  // 変更前の実装(終日かどうかを見ない)の再現。本番コードでは使わない
+  function legacyFind(events, namePrefix) {
+    return events.find(function (ev) {
+      const title = ev.getTitle();
+      if (title.indexOf(namePrefix) !== 0) return false;
+      return NON_SCHOOL_DAY_KEYWORDS_.some(function (kw) { return title.indexOf(kw) !== -1; });
+    }) || null;
+  }
+
+  const cases = [
+    { name: '【ゆうき】冬休み課題テスト(時刻付き)→休み扱いにしない(変更前は休み扱い)', event: fakeEvent('【ゆうき】冬休み課題テスト', false), prefix: '【ゆうき】', expectNow: false, expectLegacy: true },
+    { name: '【ゆうき】冬休み課題提出日(終日)→休み扱いのまま(変更なし)', event: fakeEvent('【ゆうき】冬休み課題提出日', true), prefix: '【ゆうき】', expectNow: true, expectLegacy: true },
+    { name: '【ゆうき】冬休み(終日)→休み扱い', event: fakeEvent('【ゆうき】冬休み', true), prefix: '【ゆうき】', expectNow: true, expectLegacy: true },
+    { name: '【ゆうき】休校(時刻付き)→休み扱いにしない(変更前は休み扱い)', event: fakeEvent('【ゆうき】休校', false), prefix: '【ゆうき】', expectNow: false, expectLegacy: true },
+    { name: '【みつき】冬休み(終日)は、ゆうきの判定では休み扱いにしない', event: fakeEvent('【みつき】冬休み', true), prefix: '【ゆうき】', expectNow: false, expectLegacy: false },
+    { name: '【ゆうき】定期考査(終日、キーワードなし)→休み扱いにしない', event: fakeEvent('【ゆうき】定期考査', true), prefix: '【ゆうき】', expectNow: false, expectLegacy: false },
+  ];
+
+  let okCount = 0;
+  cases.forEach(function (c) {
+    const now = findNonSchoolDayKeywordEvent_([c.event], c.prefix) !== null;
+    const legacy = legacyFind([c.event], c.prefix) !== null;
+    const pass = now === c.expectNow && legacy === c.expectLegacy;
+    if (pass) okCount++;
+    Logger.log((pass ? '[OK] ' : '[NG] ') + c.name + ' => 変更後: ' + (now ? '休み扱い' : '登校日のまま') +
+      ' / 変更前の実装: ' + (legacy ? '休み扱い' : '登校日のまま'));
+  });
+  Logger.log('休み系キーワード判定(終日予定のみ)テスト: ' + okCount + '/' + cases.length + ' 件成功');
 }
 
 // ==== 実際の外部API疎通確認(要YAHOO_APP_ID/ネットワーク) ====
