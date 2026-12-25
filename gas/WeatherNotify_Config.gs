@@ -157,7 +157,8 @@ function getJapanHolidayName_(dateStr, verbose) {
 }
 
 // ==== 対象日が指定した家族(namePrefix: '【ゆうき】' or '【みつき】')の登校日か判定 ====
-// 平日 かつ 国民の祝日でない かつ カレンダー上に長期休み等を示す終日予定が無いこと、を条件とする。
+// 平日 かつ 国民の祝日でない かつ 学校の休み期間(SchoolVacation.gs)でない かつ
+// カレンダー上に長期休み等を示す終日予定が無いこと、を条件とする。
 // verbose=trueを渡すと、どの条件で除外されたか(該当した場合はイベントのタイトルも)をログに出す診断モード。
 function isSchoolDay_(date, calendarId, namePrefix, verbose) {
   const dateStr = Utilities.formatDate(date, 'Asia/Tokyo', 'yyyy-MM-dd');
@@ -174,6 +175,18 @@ function isSchoolDay_(date, calendarId, namePrefix, verbose) {
   if (holidayName) {
     if (verbose) Logger.log('[isSchoolDay_診断] → 国民の祝日(' + holidayName + ')のため登校日ではないと判定');
     return false; // 国民の祝日
+  }
+
+  // 学校の休み期間(冬休み・春休み・夏休み等)。判定は SchoolVacation.gs の isSchoolVacationDay_ に任せる
+  // (家族スケジュール側の担当ファイル。関数名・引数・戻り値を変える場合は、事前に相手チャットから連絡が来る)。
+  // SchoolVacation.gs が無い、または判定でエラーになった場合は、休みとしない(従来どおり配信する)。
+  try {
+    if (typeof isSchoolVacationDay_ === 'function' && isSchoolVacationDay_(date, calendarId, namePrefix)) {
+      if (verbose) Logger.log('[isSchoolDay_診断] → 学校の休み期間(SchoolVacation.gs)のため登校日ではないと判定');
+      return false;
+    }
+  } catch (e) {
+    Logger.log('休み期間の判定でエラー(判定は続行): ' + e.message);
   }
 
   try {
