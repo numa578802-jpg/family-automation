@@ -64,8 +64,9 @@ function schoolVacationDaysBetween_(fromKey, toKey) {
 
 // ==== 予定のタイトル(【名前】を除いた部分)から、予定の種類を判定 ====
 function schoolVacationClassify_(label) {
-  if (/始業/.test(label)) return 'START';           // 始業式・入学式・始業式・後期始業
-  if (/(終業式|修了式)/.test(label)) return 'END';  // 終業式・修了式・前期終業式
+  // 「始業前」「終業式準備」のような予定名を区切りの行事と取り違えないよう、実際に使われている表記に絞る
+  if (/(始業式|期始業)(?!準備)/.test(label)) return 'START';  // 始業式・入学式・始業式・後期始業
+  if (/(終業式|修了式)(?!準備)/.test(label)) return 'END';    // 終業式・修了式・前期終業式
   // 休みの名前そのものだけを対象にする(「冬休み課題テスト」「冬休み明け実力テスト」のような予定は含めない)
   if (/^(冬季|夏季|春季|学年末)休業(?!日)/.test(label) || /^(冬|夏|春)休み([(（].*)?$/.test(label)) return 'PERIOD';
   if (/休業日/.test(label)) return 'DAYOFF';        // ２学年休業日 など1日だけ
