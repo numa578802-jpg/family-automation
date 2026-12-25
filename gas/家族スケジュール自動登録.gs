@@ -26,29 +26,70 @@
  * ------------------------------------------------------------
  */
 
-// ==== 国民の祝日一覧(内閣府公表、2026年4月〜2027年3月) ====
-// 出典: https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html
-const JAPAN_HOLIDAYS_ = [
-  '2026-04-29 昭和の日',
-  '2026-05-03 憲法記念日',
-  '2026-05-04 みどりの日',
-  '2026-05-05 こどもの日',
-  '2026-05-06 休日(振替休日)',
-  '2026-07-20 海の日',
-  '2026-08-11 山の日',
-  '2026-09-21 敬老の日',
-  '2026-09-22 休日(国民の休日)',
-  '2026-09-23 秋分の日',
-  '2026-10-12 スポーツの日',
-  '2026-11-03 文化の日',
-  '2026-11-23 勤労感謝の日',
-  '2027-01-01 元日',
-  '2027-01-11 成人の日',
-  '2027-02-11 建国記念の日',
-  '2027-02-23 天皇誕生日',
-  '2027-03-21 春分の日',
-  '2027-03-22 休日(振替休日)',
-].join('\n');
+// ==== 国民の祝日一覧(今年度と翌年度。1行に「YYYY-MM-DD 祝日名」) ====
+// 祝日法の規則から計算するため、毎年の書き換えは不要(法改正や臨時の祝日の移動があったときだけ、下の関数を直す)。
+// 確認用の出典: https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html
+// 天気配信側(WeatherNotify_Config.gs)も、buildHolidayNameMap_() を通じて予備の祝日一覧として使っている。
+const JAPAN_HOLIDAYS_ = (function () {
+  const now = new Date();
+  const fiscalYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1; // 4月始まり
+  return [fiscalYear, fiscalYear + 1, fiscalYear + 2].reduce(function (lines, year) {
+    const map = calcJapanHolidays_(year);
+    return lines.concat(Object.keys(map).sort().map(function (date) { return date + ' ' + map[date]; }));
+  }, []).filter(function (line) {
+    return line >= fiscalYear + '-04-01' && line < (fiscalYear + 2) + '-04-01';
+  }).join('\n');
+})();
+
+// ==== 指定した年(1月〜12月)の国民の祝日・休日を計算し、日付(YYYY-MM-DD)→祝日名 の対応表を返す ====
+// 春分の日・秋分の日は計算式による予測日(正式な日付は前年2月に内閣府が公表する)
+function calcJapanHolidays_(year) {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const toStr = function (ms) { return new Date(ms).toISOString().slice(0, 10); };
+  const utc = function (month, day) { return Date.UTC(year, month - 1, day); };
+  const nthMonday = function (month, n) {
+    const firstDow = new Date(utc(month, 1)).getUTCDay(); // 0=日, 1=月
+    return utc(month, 1 + ((8 - firstDow) % 7) + (n - 1) * 7);
+  };
+  const equinoxDay = function (base) {
+    return Math.floor(base + 0.242194 * (year - 1980) - Math.floor((year - 1980) / 4));
+  };
+  const base = {};
+  base[toStr(utc(1, 1))] = '元日';
+  base[toStr(nthMonday(1, 2))] = '成人の日';
+  base[toStr(utc(2, 11))] = '建国記念の日';
+  base[toStr(utc(2, 23))] = '天皇誕生日';
+  base[toStr(utc(3, equinoxDay(20.8431)))] = '春分の日';
+  base[toStr(utc(4, 29))] = '昭和の日';
+  base[toStr(utc(5, 3))] = '憲法記念日';
+  base[toStr(utc(5, 4))] = 'みどりの日';
+  base[toStr(utc(5, 5))] = 'こどもの日';
+  base[toStr(nthMonday(7, 3))] = '海の日';
+  base[toStr(utc(8, 11))] = '山の日';
+  base[toStr(nthMonday(9, 3))] = '敬老の日';
+  base[toStr(utc(9, equinoxDay(23.2488)))] = '秋分の日';
+  base[toStr(nthMonday(10, 2))] = 'スポーツの日';
+  base[toStr(utc(11, 3))] = '文化の日';
+  base[toStr(utc(11, 23))] = '勤労感謝の日';
+
+  const result = {};
+  Object.keys(base).forEach(function (date) { result[date] = base[date]; });
+  Object.keys(base).forEach(function (date) {
+    const ms = new Date(date + 'T00:00:00Z').getTime();
+    // 祝日が日曜なら、その後の最初の「祝日でない日」が振替休日
+    if (new Date(ms).getUTCDay() === 0) {
+      let next = ms + DAY_MS;
+      while (base[toStr(next)]) next += DAY_MS;
+      result[toStr(next)] = '休日(振替休日)';
+    }
+    // 祝日と祝日に挟まれた平日は国民の休日
+    const between = toStr(ms + DAY_MS);
+    if (base[toStr(ms + 2 * DAY_MS)] && !result[between]) {
+      result[between] = '休日(国民の休日)';
+    }
+  });
+  return result;
+}
 
 // ==== 家族プロフィール・記号解釈ルール(NotebookLMでの運用ルールを移植) ====
 const FAMILY_PROFILE_ = [
@@ -1074,7 +1115,7 @@ function callGeminiApi_(file, apiKey, uploaderHint, modelId, onCall, maxAttempts
     '判断や分類は不要です。単純に「オレンジ色かどうか」だけを見て、該当する日付を全部集めてください。' +
     '【重要】「土日は基本的にオレンジのはず」といった一般的な思い込みでパターンを当てはめず、' +
     '画像の中の該当する日付のマスを実際に1つずつ視覚的に確認してください。' +
-    '特に、祝日(上記リストの19日)の中には、オレンジではなく白地(稼働日)になっている例外がいくつか含まれています。' +
+    '特に、祝日(上記リストのうち、この書類に載っている日)の中には、オレンジではなく白地(稼働日)になっている例外がいくつか含まれています。' +
     'この例外を見落とさないことが最も重要です。土日であっても、実際に画像でオレンジ色になっていることを確認してから含めてください。' +
     '以下の形式で、配列内の1つの要素として出力してください。\n' +
     '{"orange_dates": ["YYYY-MM-DD", "YYYY-MM-DD", ...]}\n\n' +
@@ -1258,7 +1299,6 @@ function buildMergedEvent_(runEvents) {
 // ==== ①オレンジ(休日)の平日は全て「一志休日」 ②祝日一覧のうちオレンジに含まれない日だけ「会社稼働日」 ====
 // 出力するかどうかの判断はGeminiに頼らず、ここで確実に行う
 function resolveHolidayChecks_(rawEvents) {
-  const holidayNameMap = buildHolidayNameMap_(); // 日付 → 祝日名
   let normalEvents = [];
   let orangeDates = null;
 
@@ -1309,9 +1349,24 @@ function resolveHolidayChecks_(rawEvents) {
     });
   });
 
-  // ② 祝日一覧(19日)のうち、実際にはオレンジになっていない日(土日を含めて判定) → 白地(稼働日)の例外
+  // ② 祝日のうち、実際にはオレンジになっていない日(土日を含めて判定) → 白地(稼働日)の例外
+  // 対象は「この書類に載っている年月」の祝日だけ。土日が必ずオレンジなので、オレンジの日付がある年月=載っている年月とみなす
+  // (2026-12-24、2027年度の表に対して2026年度の祝日を判定し、無関係な「会社稼働日」を19件作った不具合への対応)
+  const coveredMonths = {};
+  const holidayNameMap = {}; // 日付 → 祝日名(書類に載っている年の分)
+  orangeDates.forEach(function (dateStr) {
+    coveredMonths[dateStr.slice(0, 7)] = true;
+  });
+  const coveredYears = {};
+  Object.keys(coveredMonths).forEach(function (month) { coveredYears[month.slice(0, 4)] = true; });
+  Object.keys(coveredYears).forEach(function (year) {
+    const map = calcJapanHolidays_(Number(year));
+    Object.keys(map).forEach(function (date) { holidayNameMap[date] = map[date]; });
+  });
+  Logger.log('会社カレンダーの対象年月: ' + Object.keys(coveredMonths).sort().join(', '));
+
   Object.keys(holidayNameMap).forEach(function (date) {
-    if (!orangeFullSet[date]) {
+    if (coveredMonths[date.slice(0, 7)] && !orangeFullSet[date]) {
       normalEvents.push({
         name: '一志',
         title: '会社稼働日(' + holidayNameMap[date] + ')',
