@@ -267,3 +267,23 @@ function setupSchoolVacationTriggers() {
     .create();
   Logger.log('休み期間の確認トリガーを設定しました(毎朝7:10頃)。');
 }
+
+// ==== 手動確認用: 天気配信の登校日判定(isSchoolDay_)まで通して、今後2週間の平日を確認する ====
+// 実行するだけでよい(日付の書き換えは不要)。LINEは送らない。
+function checkSchoolDayWithWeather() {
+  const calendarId = getConfig_().calendarId;
+  const todayKey = schoolVacationDateKey_(new Date());
+  for (let n = 1; n <= 14; n++) {
+    const key = schoolVacationAddDays_(todayKey, n);
+    const date = new Date(key + 'T12:00:00+09:00');
+    if (Number(Utilities.formatDate(date, 'Asia/Tokyo', 'u')) > 5) continue; // 土日は省く
+    SCHOOL_VACATION_PERSONS_.forEach(function (name) {
+      const prefix = '【' + name + '】';
+      const isSchool = isSchoolDay_(date, calendarId, prefix);
+      const vacation = schoolVacationInfo_(date, calendarId, prefix).vacation;
+      let line = key + ' ' + name + ' → ' + (isSchool ? '登校日(登校通知あり)' : '登校日ではない(登校通知なし)');
+      if (isSchool && vacation) line += ' ★要確認: 休み期間なのに天気配信側が登校日と判定しています';
+      Logger.log(line);
+    });
+  }
+}
